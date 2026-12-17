@@ -8,7 +8,10 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   test: {
     environment: 'node',
-    include: ['src/**/*.test.ts'],
+    // Fixed machine zone: UI labels equal the UTC values. Tests that check the
+    // conversion pass a zone explicitly or change process.env.TZ themselves.
+    env: { TZ: 'UTC' },
+    include: ['src/**/*.test.{ts,tsx}'],
   },
   resolve: {
     alias: {

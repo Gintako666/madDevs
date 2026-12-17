@@ -1,9 +1,16 @@
-import { Button } from '@/shared/ui/button'
+import { BrowserRouter, Route, Routes } from 'react-router'
+import { BookingsPage } from '@/pages/bookings'
+import { NotFoundPage } from '@/pages/not-found'
+import { Toaster } from '@/shared/ui/sonner'
 
 export function App() {
   return (
-    <main className="mx-auto flex min-h-screen max-w-3xl items-center justify-center p-6">
-      <Button>Meeting room booking</Button>
-    </main>
+    <BrowserRouter>
+      <Routes>
+        <Route index element={<BookingsPage />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Routes>
+      <Toaster richColors />
+    </BrowserRouter>
   )
 }

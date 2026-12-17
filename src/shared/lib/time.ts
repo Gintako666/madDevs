@@ -1,9 +1,23 @@
 /**
- * Date/time helpers. The whole app works in UTC: dates are `YYYY-MM-DD`,
- * times are `HH:mm`, and "now" is always read through the UTC getters.
+ * Date/time helpers.
+ *
+ * Dates are `YYYY-MM-DD` and times are `HH:mm`. In the API and in all business
+ * rules they are UTC: the working day, "today" and "now" are UTC too. Only
+ * what the user reads is converted to their own time zone (`formatUtc*`),
+ * with dayjs (timezone plugin, backed by `Intl`), so DST is handled by the platform.
  */
 
-const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
+import dayjs from 'dayjs'
+import customParseFormat from 'dayjs/plugin/customParseFormat'
+import timezone from 'dayjs/plugin/timezone'
+import utc from 'dayjs/plugin/utc'
+
+dayjs.extend(customParseFormat)
+dayjs.extend(utc)
+dayjs.extend(timezone)
+
+const DATE_FORMAT = 'YYYY-MM-DD'
+
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/
 
 /** `HH:mm`, 00:00–23:59. */
@@ -13,17 +27,7 @@ export function isValidTime(value: string): boolean {
 
 /** `YYYY-MM-DD` that is a real calendar date (rejects 2026-02-30). */
 export function isValidDate(value: string): boolean {
-  const match = DATE_RE.exec(value)
-  if (!match) return false
-
-  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])]
-  const date = new Date(Date.UTC(year, month - 1, day))
-
-  return (
-    date.getUTCFullYear() === year &&
-    date.getUTCMonth() === month - 1 &&
-    date.getUTCDate() === day
-  )
+  return dayjs(value, DATE_FORMAT, true).isValid()
 }
 
 /** `HH:mm` -> minutes since 00:00. Throws on malformed input. */
@@ -40,12 +44,53 @@ export function minutesToTime(minutes: number): string {
   return `${hh}:${mm}`
 }
 
-/** `YYYY-MM-DD` of the given instant, in UTC. */
-export function toUtcDateString(date: Date): string {
-  return date.toISOString().slice(0, 10)
+/** Shifts a `YYYY-MM-DD` date by whole days. */
+export function addDays(date: string, days: number): string {
+  return dayjs.utc(date, DATE_FORMAT).add(days, 'day').format(DATE_FORMAT)
 }
 
-/** Minutes elapsed since 00:00 UTC on the given instant's date. */
-export function utcMinutesOfDay(date: Date): number {
-  return date.getUTCHours() * 60 + date.getUTCMinutes()
+/** `YYYY-MM-DD` of the instant in UTC ("today" for the business rules). */
+export function utcDateOf(instant: Date): string {
+  return dayjs.utc(instant).format(DATE_FORMAT)
+}
+
+/** Minutes since 00:00 UTC of the instant. */
+export function utcMinutesOfDay(instant: Date): number {
+  const utcTime = dayjs.utc(instant)
+  return utcTime.hour() * 60 + utcTime.minute()
+}
+
+/** The user's own IANA time zone, e.g. `Europe/Kyiv`. */
+export function getUserTimeZone(): string {
+  return dayjs.tz.guess()
+}
+
+/** A UTC date + time as the user sees it. */
+export function utcToLocal(
+  date: string,
+  time: string,
+  timeZone: string = getUserTimeZone(),
+): { date: string; time: string } {
+  const local = dayjs.utc(`${date} ${time}`, `${DATE_FORMAT} HH:mm`).tz(timeZone)
+  return { date: local.format(DATE_FORMAT), time: local.format('HH:mm') }
+}
+
+/** `HH:mm` UTC on a UTC date -> `HH:mm` in the user's time zone. */
+export function formatUtcTime(date: string, time: string, timeZone?: string): string {
+  return utcToLocal(date, time, timeZone).time
+}
+
+/** `HH:mm–HH:mm` in the user's time zone. */
+export function formatUtcRange(date: string, start: string, end: string, timeZone?: string): string {
+  return `${formatUtcTime(date, start, timeZone)}–${formatUtcTime(date, end, timeZone)}`
+}
+
+/** Local calendar date of a `Date` -> `YYYY-MM-DD` (what a date picker returns). */
+export function dateToString(date: Date): string {
+  return dayjs(date).format(DATE_FORMAT)
+}
+
+/** `YYYY-MM-DD` -> local `Date` at noon (safe from DST shifts), for date pickers. */
+export function stringToDate(date: string): Date {
+  return dayjs(date, DATE_FORMAT).hour(12).toDate()
 }

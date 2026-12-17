@@ -2,7 +2,7 @@ import {
   isValidDate,
   isValidTime,
   timeToMinutes,
-  toUtcDateString,
+  utcDateOf,
   utcMinutesOfDay,
 } from '@/shared/lib/time'
 import {
@@ -11,8 +11,8 @@ import {
   TITLE_MAX_LENGTH,
   WORK_DAY_END_MINUTES,
   WORK_DAY_START_MINUTES,
-} from './config'
-import type { Booking, BookingInput, ValidationIssue } from './types'
+} from '@/shared/config'
+import type { Booking, BookingInput, ValidationIssue } from '@/shared/api'
 
 type ValidateBookingParams = {
   input: BookingInput
@@ -22,6 +22,8 @@ type ValidateBookingParams = {
   now: Date
   /** Booking being edited: it must not conflict with itself. */
   excludeId?: string
+  /** Zone in which "today" and "now" are read. Defaults to the room's. */
+  timeZone?: string
 }
 
 /** Half-open intervals: 10:00–11:00 and 11:00–12:00 do not overlap. */
@@ -83,8 +85,9 @@ export function validateBooking({
     if (duration > MAX_DURATION_MINUTES) issues.push({ code: 'TOO_LONG', field: 'end' })
   }
 
-  // 6. Not in the past (UTC). Lexicographic compare is valid for YYYY-MM-DD.
-  const today = toUtcDateString(now)
+  // 6. Not in the past (UTC). Lexicographic compare
+  // is valid for YYYY-MM-DD.
+  const today = utcDateOf(now)
   if (date < today) {
     issues.push({ code: 'IN_THE_PAST', field: 'date' })
   } else if (date === today && startMin < utcMinutesOfDay(now)) {
@@ -103,8 +106,18 @@ export function validateBooking({
         timeToMinutes(booking.end),
       ),
   )
-  if (conflicts.length > 0) {
-    issues.push({ code: 'OVERLAP', field: 'start', conflicts })
+  // Point at the field that lands inside the other booking: the start if it
+  // does, otherwise the end (also when the new interval wraps the other one).
+  const byField: Record<'start' | 'end', Booking[]> = { start: [], end: [] }
+  for (const conflict of conflicts) {
+    const conflictStart = timeToMinutes(conflict.start)
+    const startInside = conflictStart <= startMin && startMin < timeToMinutes(conflict.end)
+    byField[startInside ? 'start' : 'end'].push(conflict)
+  }
+  for (const field of ['start', 'end'] as const) {
+    if (byField[field].length > 0) {
+      issues.push({ code: 'OVERLAP', field, conflicts: byField[field] })
+    }
   }
 
   return issues
